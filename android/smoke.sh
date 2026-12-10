@@ -6,9 +6,14 @@ adb="$sdk/platform-tools/adb"
 app="${1:?Pass the signed app APK}"
 test_apk="${2:?Pass the signed instrumentation APK}"
 target='system-images;android-34;google_apis;x86_64'
+sdkmanager="$(find "$sdk/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+if [[ ! -x "$sdkmanager" ]]; then
+    echo 'Android SDK command-line tools are unavailable.'
+    exit 1
+fi
 
-sdkmanager "$target"
-echo no | avdmanager create avd --name nota-smoke --package "$target" --force
+"$sdkmanager" --sdk_root="$sdk" "$target"
+echo no | "$(dirname "$sdkmanager")/avdmanager" create avd --name nota-smoke --package "$target" --force
 "$sdk/emulator/emulator" -avd nota-smoke -no-window -no-audio -no-snapshot -no-boot-anim \
     -gpu swiftshader_indirect > "$RUNNER_TEMP/nota-emulator.log" 2>&1 &
 pid=$!
