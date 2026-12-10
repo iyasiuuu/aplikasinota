@@ -36,7 +36,7 @@ jobs:
             sdkmanager 'build-tools;35.0.0' 'platforms;android-35'
           fi
       - name: Compile APK
-        run: bash android/build.sh "$RUNNER_TEMP/nota-unsigned.apk"
+        run: bash android/build.sh "$RUNNER_TEMP/nota-unsigned.apk" "$RUNNER_TEMP/nota-test-unsigned.apk"
       - name: Sign and verify APK
         env:
           NOTA_ANDROID_SIGNING: ${{ secrets.NOTA_ANDROID_SIGNING }}
@@ -54,9 +54,18 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" sign --ks "$signing_dir/nota.p12" --ks-key-alias nota-lunas \
             --ks-pass env:NOTA_KEY_PASS --out "$RUNNER_TEMP/Nota-Lunas.apk" "$RUNNER_TEMP/nota-unsigned.apk"
+          "$tools/apksigner" sign --ks "$signing_dir/nota.p12" --ks-key-alias nota-lunas \
+            --ks-pass env:NOTA_KEY_PASS --out "$RUNNER_TEMP/nota-test.apk" "$RUNNER_TEMP/nota-test-unsigned.apk"
           "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/Nota-Lunas.apk"
           "$tools/aapt2" dump badging "$RUNNER_TEMP/Nota-Lunas.apk" | grep -E '^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:)'
           unzip -t "$RUNNER_TEMP/Nota-Lunas.apk"
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-nota-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test opening, PDF, and Back on Android
+        run: bash android/smoke.sh "$RUNNER_TEMP/Nota-Lunas.apk" "$RUNNER_TEMP/nota-test.apk"
       - name: Publish download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,4 +78,4 @@ jobs:
           fi
           gh release create "$tag" "$RUNNER_TEMP/Nota-Lunas.apk" \
             --target "$GITHUB_SHA" --title "Nota Lunas Android $VERSION_NAME" --latest \
-            --notes "APK Nota Lunas untuk Android. Kelola nota secara offline, pindai QR isi nota, dan cetak lewat dialog cetak Android."
+            --notes "Simpan PDF dari pratinjau, gunakan tombol Kembali, dan buka aplikasi dengan animasi logo baru. Cetak dan ekspor memakai dokumen nota yang sama."
