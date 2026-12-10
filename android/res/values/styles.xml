@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nota Lunas</string>
+    <color name="nota_green">#183C2D</color>
+    <style name="Theme.NotaBase" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/nota_green</item>
+        <item name="android:statusBarColor">@color/nota_green</item>
+        <item name="android:navigationBarColor">@color/nota_green</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#145D40</item>
+    </style>
+    <style name="Theme.Nota" parent="@style/Theme.NotaBase" />
+</resources>

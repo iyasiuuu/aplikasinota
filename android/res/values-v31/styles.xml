@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Nota" parent="@style/Theme.NotaBase">
+        <item name="android:windowSplashScreenBackground">@color/nota_green</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/nota_logo</item>
+    </style>
+</resources>

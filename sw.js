@@ -1,9 +1,9 @@
 'use strict';
 
-const cacheName = 'nota-lunas-v2';
+const cacheName = 'nota-lunas-v3';
 const assets = [
-  './index.html', './style.css?v=2', './app.js?v=2', './qr.js',
-  './app.webmanifest', './icon-192.png', './icon-512.png'
+  './index.html', './style.css?v=3', './app.js?v=3', './qr.js',
+  './app.webmanifest?v=3', './icon-192.png?v=3', './icon-512.png?v=3'
 ];
 
 self.addEventListener('install', (event) => {

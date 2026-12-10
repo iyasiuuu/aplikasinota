@@ -400,7 +400,24 @@ paperSize.addEventListener('change', () => {
     // The current selection still applies to this print.
   }
 });
-get('print').addEventListener('click', () => window.print());
+function printNote() {
+  if (!window.NotaAndroid) {
+    window.print();
+    return;
+  }
+  const receipt = document.querySelector('#preview .receipt').cloneNode(true);
+  if (!get('receipt-code').hidden) {
+    const image = document.createElement('img');
+    image.id = 'qr';
+    image.alt = 'QR isi nota';
+    image.src = get('qr').toDataURL('image/png');
+    receipt.querySelector('#qr').replaceWith(image);
+  }
+  window.NotaAndroid.printReceipt(receipt.outerHTML, paperSize.value);
+}
+
+get('print').addEventListener('click', printNote);
+get('apk-download').hidden = Boolean(window.NotaAndroid);
 
 fillDraft(loadDraft());
 if (new URLSearchParams(location.search).get('contoh') === '1') {
@@ -416,7 +433,7 @@ if (new URLSearchParams(location.search).get('contoh') === '1') {
   }, 'example');
 }
 
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+if (!window.NotaAndroid && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   navigator.serviceWorker.register('./sw.js').catch(() => {
     // The site can still be used online if registration is unavailable.
   });

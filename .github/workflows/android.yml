@@ -1,0 +1,72 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'index.html'
+      - 'app.js'
+      - 'qr.js'
+      - 'style.css'
+      - 'app.webmanifest'
+      - 'icon-*.png'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: nota-lunas-android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare Android SDK
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            sdkmanager 'build-tools;35.0.0' 'platforms;android-35'
+          fi
+      - name: Compile APK
+        run: bash android/build.sh "$RUNNER_TEMP/nota-unsigned.apk"
+      - name: Sign and verify APK
+        env:
+          NOTA_ANDROID_SIGNING: ${{ secrets.NOTA_ANDROID_SIGNING }}
+        run: |
+          if [[ -z "$NOTA_ANDROID_SIGNING" ]]; then
+            echo "::error::Configure the NOTA_ANDROID_SIGNING repository secret before publishing."
+            exit 1
+          fi
+          umask 077
+          signing_dir="$(mktemp -d)"
+          trap 'rm -rf "$signing_dir"' EXIT
+          export NOTA_KEY_PASS="$(jq -er '.password' <<< "$NOTA_ANDROID_SIGNING")"
+          echo "::add-mask::$NOTA_KEY_PASS"
+          jq -er '.keystore' <<< "$NOTA_ANDROID_SIGNING" | base64 --decode > "$signing_dir/nota.p12"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" sign --ks "$signing_dir/nota.p12" --ks-key-alias nota-lunas \
+            --ks-pass env:NOTA_KEY_PASS --out "$RUNNER_TEMP/Nota-Lunas.apk" "$RUNNER_TEMP/nota-unsigned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/Nota-Lunas.apk"
+          "$tools/aapt2" dump badging "$RUNNER_TEMP/Nota-Lunas.apk" | grep -E '^(package:|sdkVersion:|targetSdkVersion:|launchable-activity:)'
+          unzip -t "$RUNNER_TEMP/Nota-Lunas.apk"
+      - name: Publish download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source android/version.env
+          tag="android-v$VERSION_NAME"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists. Increase the Android version for a new release."
+            exit 0
+          fi
+          gh release create "$tag" "$RUNNER_TEMP/Nota-Lunas.apk" \
+            --target "$GITHUB_SHA" --title "Nota Lunas Android $VERSION_NAME" --latest \
+            --notes "APK Nota Lunas untuk Android. Kelola nota secara offline, pindai QR isi nota, dan cetak lewat dialog cetak Android."
