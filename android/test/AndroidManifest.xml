@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.iyasiuuu.notalunas.test">
+    <instrumentation
+        android:name="id.iyasiuuu.notalunas.ReceiptSmoke"
+        android:targetPackage="id.iyasiuuu.notalunas"
+        android:functionalTest="true" />
+</manifest>
