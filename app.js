@@ -5,12 +5,15 @@ const editor = get('editor');
 const items = get('items');
 const notePrefix = 'nota-lunas:nota:';
 const draftKey = 'nota-lunas:draf';
+const paperKey = 'nota-lunas:ukuran-kertas';
+const paperSize = get('paper-size');
 const numbers = new Intl.NumberFormat('id-ID');
 const dates = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
 const rupiah = (value) => 'Rp' + numbers.format(value);
 const correctionLevelM = 0;
 const blankRow = () => ({ name: '', count: '1', price: '' });
 let draftId;
+let draftDate;
 let currentNote;
 let previewOrigin;
 
@@ -53,7 +56,7 @@ function readForm() {
     id: draftId,
     shop: get('shop').value,
     address: get('address').value,
-    date: get('receipt-date').value,
+    date: draftDate,
     reference: get('reference').value,
     rows: Array.from(items.children, (card) => ({
       name: card.querySelector('.item-name').value,
@@ -150,8 +153,9 @@ function appendRow(row) {
 
 function fillDraft(draft) {
   draftId = draft.id;
+  draftDate = draft.date || localDate();
   for (const [id, value] of [
-    ['shop', draft.shop], ['address', draft.address], ['receipt-date', draft.date], ['reference', draft.reference]
+    ['shop', draft.shop], ['address', draft.address], ['reference', draft.reference]
   ]) {
     const input = get(id);
     input.value = value;
@@ -192,9 +196,15 @@ function line(name, amount, detail = '', tag = 'div') {
   return row;
 }
 
-function noteMeta(note) {
-  const date = dates.format(new Date(note.date + 'T00:00:00Z'));
-  return [note.reference ? 'Nota ' + note.reference : '', date].filter(Boolean).join(' • ');
+function noteReference(note) {
+  return note.reference ? 'Nota ' + note.reference : '';
+}
+
+function historyMeta(note) {
+  const recordedDate = new Date(note.date + 'T00:00:00Z');
+  const date = Number.isNaN(recordedDate.getTime()) ? new Date(note.savedAt) : recordedDate;
+  const dateLabel = Number.isNaN(date.getTime()) ? '' : dates.format(date);
+  return [noteReference(note), dateLabel].filter(Boolean).join(' • ');
 }
 
 function itemDetail(row) {
@@ -206,7 +216,7 @@ function qrPayload(note) {
     'NOTA LUNAS',
     note.shop,
     ...(note.address ? [note.address] : []),
-    noteMeta(note),
+    ...(note.reference ? [noteReference(note)] : []),
     '',
     ...note.rows.map((row) => row.name + ' | ' + itemDetail(row) + ' = ' + rupiah(rowTotal(row))),
     '',
@@ -252,7 +262,9 @@ function renderPreview(note, origin) {
   get('print-shop').textContent = note.shop;
   get('print-address').textContent = note.address;
   get('print-address').hidden = !note.address;
-  get('print-meta').textContent = noteMeta(note);
+  const reference = get('print-meta');
+  reference.textContent = noteReference(note);
+  reference.hidden = !note.reference;
   get('print-items').replaceChildren(...note.rows.map((row) =>
     line(row.name, rowTotal(row), itemDetail(row), 'li')));
   get('print-total').textContent = rupiah(noteTotal(note.rows));
@@ -278,7 +290,8 @@ function showHistory() {
       button.className = 'card history-entry';
       const detail = document.createElement('p');
       detail.className = 'history-summary';
-      detail.textContent = noteMeta(note);
+      detail.textContent = historyMeta(note);
+      detail.hidden = !detail.textContent;
       button.append(line(note.shop, noteTotal(note.rows)), detail);
       button.addEventListener('click', () => renderPreview(note, 'history'));
       const item = document.createElement('li');
@@ -366,6 +379,27 @@ get('back').addEventListener('click', () => {
   else showEditor();
 });
 get('save').addEventListener('click', saveCurrentNote);
+function applyPaperSize() {
+  document.documentElement.dataset.paper = paperSize.value;
+}
+
+try {
+  const preferredPaper = localStorage.getItem(paperKey);
+  if (Array.from(paperSize.options).some((option) => option.value === preferredPaper)) {
+    paperSize.value = preferredPaper;
+  }
+} catch {
+  // The selected size is still usable when storage is unavailable.
+}
+applyPaperSize();
+paperSize.addEventListener('change', () => {
+  applyPaperSize();
+  try {
+    localStorage.setItem(paperKey, paperSize.value);
+  } catch {
+    // The current selection still applies to this print.
+  }
+});
 get('print').addEventListener('click', () => window.print());
 
 fillDraft(loadDraft());

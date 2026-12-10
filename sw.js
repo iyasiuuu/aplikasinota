@@ -1,8 +1,8 @@
 'use strict';
 
-const cacheName = 'nota-lunas-v1';
+const cacheName = 'nota-lunas-v2';
 const assets = [
-  './index.html', './style.css', './app.js', './qr.js',
+  './index.html', './style.css?v=2', './app.js?v=2', './qr.js',
   './app.webmanifest', './icon-192.png', './icon-512.png'
 ];
 
