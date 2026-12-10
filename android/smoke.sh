@@ -38,4 +38,7 @@ done
 "$adb" install "$app"
 "$adb" install "$test_apk"
 "$adb" shell am instrument -w -r id.iyasiuuu.notalunas.test/id.iyasiuuu.notalunas.ReceiptSmoke | tee "$RUNNER_TEMP/nota-smoke.log"
-grep -q NOTA_SMOKE_OK "$RUNNER_TEMP/nota-smoke.log"
+if ! grep -q NOTA_SMOKE_OK "$RUNNER_TEMP/nota-smoke.log"; then
+    "$adb" logcat -d -s NotaSmoke:E AndroidRuntime:E chromium:E | tail -n 80
+    exit 1
+fi
