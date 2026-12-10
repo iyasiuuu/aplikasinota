@@ -2,7 +2,7 @@
 
 Aplikasi web untuk menyalin nota tulis tangan yang sudah lunas ke nota digital lewat HP.
 
-Unduh [Nota-Lunas.apk](https://github.com/iyasiuuu/aplikasinota/releases/latest/download/Nota-Lunas.apk) di Android. APK memuat aplikasi secara offline dan memakai dialog cetak Android.
+Unduh [Nota-Lunas.apk](https://github.com/iyasiuuu/aplikasinota/releases/latest/download/Nota-Lunas.apk) di Android. APK memuat aplikasi secara offline. Di pratinjau, gunakan **Simpan PDF** untuk menyimpan file atau **Cetak Nota** untuk membuka dialog cetak Android.
 
 - Isi nama toko, alamat, tanggal, dan rincian barang untuk menghitung total.
 - Lihat pratinjau, simpan ke riwayat, atau cetak nota.
