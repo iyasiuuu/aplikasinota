@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+sdk="${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
+adb="$sdk/platform-tools/adb"
+app="${1:?Pass the signed app APK}"
+test_apk="${2:?Pass the signed instrumentation APK}"
+target='system-images;android-34;google_apis;x86_64'
+
+sdkmanager "$target"
+echo no | avdmanager create avd --name nota-smoke --package "$target" --force
+"$sdk/emulator/emulator" -avd nota-smoke -no-window -no-audio -no-snapshot -no-boot-anim \
+    -gpu swiftshader_indirect > "$RUNNER_TEMP/nota-emulator.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+for ((attempt=0; attempt<90; attempt++)); do
+    if [[ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+        break
+    fi
+    if ! kill -0 "$pid" 2>/dev/null; then
+        cat "$RUNNER_TEMP/nota-emulator.log"
+        exit 1
+    fi
+    sleep 2
+done
+"$adb" shell input keyevent 82
+"$adb" install "$app"
+"$adb" install "$test_apk"
+"$adb" shell am instrument -w -r id.iyasiuuu.notalunas.test/id.iyasiuuu.notalunas.ReceiptSmoke | tee "$RUNNER_TEMP/nota-smoke.log"
+grep -q NOTA_SMOKE_OK "$RUNNER_TEMP/nota-smoke.log"

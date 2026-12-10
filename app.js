@@ -168,6 +168,7 @@ function fillDraft(draft) {
 
 function show(view) {
   for (const name of ['editor', 'history', 'preview']) get(name).hidden = name !== view;
+  get('back').hidden = view === 'editor';
   const inHistory = view === 'history' || (view === 'preview' && previewOrigin === 'history');
   get('new-tab').setAttribute('aria-pressed', String(!inHistory));
   get('history-tab').setAttribute('aria-pressed', String(inHistory));
@@ -270,7 +271,6 @@ function renderPreview(note, origin) {
   get('print-total').textContent = rupiah(noteTotal(note.rows));
   renderCode(qrPayload(note));
 
-  get('back').textContent = origin === 'history' ? 'Riwayat' : origin === 'draft' ? 'Edit Nota' : 'Buat Nota';
   get('save').hidden = origin === 'history' || origin === 'example';
   get('save').textContent = origin === 'saved' ? 'Nota Baru' : 'Simpan Nota';
   show('preview');
@@ -374,10 +374,15 @@ get('add').addEventListener('click', () => {
 });
 get('new-tab').addEventListener('click', showEditor);
 get('history-tab').addEventListener('click', showHistory);
-get('back').addEventListener('click', () => {
-  if (previewOrigin === 'history') showHistory();
+function goBack() {
+  if (!get('editor').hidden) return false;
+  if (!get('preview').hidden && previewOrigin === 'history') showHistory();
   else showEditor();
-});
+  return true;
+}
+
+get('back').addEventListener('click', goBack);
+window.notaBack = goBack;
 get('save').addEventListener('click', saveCurrentNote);
 function applyPaperSize() {
   document.documentElement.dataset.paper = paperSize.value;
@@ -400,23 +405,29 @@ paperSize.addEventListener('change', () => {
     // The current selection still applies to this print.
   }
 });
-function printNote() {
-  if (!window.NotaAndroid) {
-    window.print();
-    return;
-  }
-  const receipt = document.querySelector('#preview .receipt').cloneNode(true);
-  if (!get('receipt-code').hidden) {
-    const image = document.createElement('img');
-    image.id = 'qr';
-    image.alt = 'QR isi nota';
-    image.src = get('qr').toDataURL('image/png');
-    receipt.querySelector('#qr').replaceWith(image);
-  }
-  window.NotaAndroid.printReceipt(receipt.outerHTML, paperSize.value);
+function documentData(note) {
+  return JSON.stringify({
+    shop: note.shop,
+    address: note.address,
+    reference: noteReference(note),
+    total: rupiah(noteTotal(note.rows)),
+    items: note.rows.map((row) => ({
+      name: row.name,
+      detail: itemDetail(row),
+      amount: rupiah(rowTotal(row))
+    })),
+    qr: get('receipt-code').hidden ? '' : get('qr').toDataURL('image/png')
+  });
 }
 
-get('print').addEventListener('click', printNote);
+get('print').addEventListener('click', () => {
+  if (window.NotaAndroid) window.NotaAndroid.printReceipt(documentData(currentNote), paperSize.value);
+  else window.print();
+});
+get('save-pdf').hidden = !window.NotaAndroid;
+get('save-pdf').addEventListener('click', () => {
+  window.NotaAndroid.savePdf(documentData(currentNote), paperSize.value);
+});
 get('apk-download').hidden = Boolean(window.NotaAndroid);
 
 fillDraft(loadDraft());

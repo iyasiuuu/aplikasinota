@@ -1,0 +1,147 @@
+package id.iyasiuuu.notalunas;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.pdf.PdfRenderer;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+public final class ReceiptSmoke extends Instrumentation {
+    @Override
+    public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        start();
+    }
+
+    @Override
+    public void onStart() {
+        Bundle result = new Bundle();
+        try {
+            verifyPdf();
+            verifyApp();
+            result.putString("stream", "NOTA_SMOKE_OK\n");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable error) {
+            Log.e("NotaSmoke", "Smoke test failed", error);
+            result.putString("stream", "NOTA_SMOKE_FAILED " + error + "\n");
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void verifyPdf() throws Exception {
+        String data = "{\"shop\":\"Toko Contoh\",\"address\":\"Jl. Melati\",\"reference\":\"Nota 018\","
+                + "\"total\":\"Rp75.000\",\"items\":[{\"name\":\"Beras\",\"detail\":\"1 × Rp75.000\",\"amount\":\"Rp75.000\"}],\"qr\":\"\"}";
+        ReceiptPdf.Receipt receipt = new ReceiptPdf.Receipt(data);
+        for (String size : new String[]{"a4", "58", "80"}) {
+            File file = File.createTempFile("receipt-", ".pdf", getTargetContext().getCacheDir());
+            try {
+                try (FileOutputStream output = new FileOutputStream(file)) {
+                    ReceiptPdf.forFile(receipt, size).write(output, null, null);
+                }
+                try (PdfRenderer renderer = new PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))) {
+                    require(renderer.getPageCount() == 1, "Wrong PDF page count: " + size);
+                    try (PdfRenderer.Page page = renderer.openPage(0)) {
+                        int width = "58".equals(size) ? 164 : "80".equals(size) ? 227 : 595;
+                        require(Math.abs(page.getWidth() - width) <= 1, "Wrong PDF width: " + size);
+                        require("a4".equals(size) ? page.getHeight() > 800 : page.getHeight() < 200,
+                                "Wrong PDF height: " + size);
+                        Bitmap bitmap = Bitmap.createBitmap(page.getWidth(), page.getHeight(), Bitmap.Config.ARGB_8888);
+                        try {
+                            bitmap.eraseColor(Color.WHITE);
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                            int ink = 0;
+                            for (int y = 0; y < bitmap.getHeight(); y++) {
+                                for (int x = 0; x < bitmap.getWidth(); x++) {
+                                    if (Color.red(bitmap.getPixel(x, y)) < 120) ink++;
+                                }
+                            }
+                            require(ink > 60, "PDF rendered blank: " + size);
+                        } finally {
+                            bitmap.recycle();
+                        }
+                    }
+                }
+            } finally {
+                file.delete();
+            }
+        }
+    }
+
+    private void verifyApp() throws Exception {
+        Intent launch = new Intent(getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity screen = startActivitySync(launch);
+        AtomicReference<WebView> view = new AtomicReference<>();
+        runOnMainSync(() -> view.set(findWebView(screen.findViewById(android.R.id.content))));
+        WebView web = view.get();
+        require(web != null, "Missing app WebView");
+        long deadline = SystemClock.uptimeMillis() + 20_000;
+        while (!"true".equals(eval(web, "typeof window.notaBack === 'function'")) && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(150);
+        }
+        require("true".equals(eval(web, "typeof window.notaBack === 'function'")), "Offline app did not load");
+        require("true".equals(eval(web, "document.getElementById('shop').value='Toko Contoh';"
+                + "document.querySelector('.item-name').value='Beras';document.querySelector('.item-price').value='75000';"
+                + "document.getElementById('editor').querySelector('button[type=submit]').click();"
+                + "!document.getElementById('preview').hidden && !document.getElementById('back').hidden"
+                + " && !document.getElementById('save-pdf').hidden")), "Preview or actions missing");
+
+        ActivityMonitor picker = new ActivityMonitor(new IntentFilter(Intent.ACTION_CREATE_DOCUMENT),
+                new ActivityResult(Activity.RESULT_CANCELED, null), true);
+        addMonitor(picker);
+        try {
+            eval(web, "document.getElementById('save-pdf').click()");
+            deadline = SystemClock.uptimeMillis() + 12_000;
+            while (picker.getHits() == 0 && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100);
+            require(picker.getHits() == 1, "Save PDF did not open the Android document picker");
+        } finally {
+            removeMonitor(picker);
+        }
+
+        require("true".equals(eval(web, "document.getElementById('back').click();"
+                + "!document.getElementById('editor').hidden && document.getElementById('preview').hidden")),
+                "Back did not return to the editor");
+        runOnMainSync(screen::finish);
+    }
+
+    private String eval(WebView view, String script) throws InterruptedException {
+        CountDownLatch completed = new CountDownLatch(1);
+        AtomicReference<String> result = new AtomicReference<>();
+        runOnMainSync(() -> view.evaluateJavascript(script, value -> {
+            result.set(value);
+            completed.countDown();
+        }));
+        require(completed.await(5, TimeUnit.SECONDS), "WebView evaluation timed out");
+        return result.get();
+    }
+
+    private static WebView findWebView(View view) {
+        if (view instanceof WebView) return (WebView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                WebView found = findWebView(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

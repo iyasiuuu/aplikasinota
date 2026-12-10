@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.iyasiuuu.notalunas">
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@drawable/nota_logo"
         android:label="@string/app_name"
         android:theme="@style/Theme.Nota"
