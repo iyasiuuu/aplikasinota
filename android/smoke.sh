@@ -13,7 +13,13 @@ if [[ ! -x "$sdkmanager" ]]; then
 fi
 
 "$sdkmanager" --sdk_root="$sdk" "$target"
-echo no | "$(dirname "$sdkmanager")/avdmanager" create avd --name nota-smoke --package "$target" --force
+export ANDROID_USER_HOME="$RUNNER_TEMP/nota-android-user"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | "$(dirname "$sdkmanager")/avdmanager" create avd --name nota-smoke --package "$target" \
+    --path "$ANDROID_AVD_HOME/nota-smoke.avd" --force
+ls "$ANDROID_AVD_HOME"
+"$sdk/emulator/emulator" -list-avds
 "$sdk/emulator/emulator" -avd nota-smoke -no-window -no-audio -no-snapshot -no-boot-anim \
     -gpu swiftshader_indirect > "$RUNNER_TEMP/nota-emulator.log" 2>&1 &
 pid=$!
