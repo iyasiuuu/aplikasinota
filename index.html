@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183c2d">
+  <meta name="description" content="Salin nota tulis tangan yang sudah lunas ke nota digital.">
+  <title>Nota Lunas</title>
+  <link rel="icon" href="./icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="manifest" href="./app.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./qr.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div class="shell header-content">
+        <span class="brand-icon" aria-hidden="true">✓</span>
+        <h1>Nota Lunas</h1>
+      </div>
+    </header>
+
+    <main class="shell">
+      <nav class="navigation" aria-label="Menu utama">
+        <button id="new-tab" type="button" aria-pressed="true">Buat Nota</button>
+        <button id="history-tab" type="button" aria-pressed="false">Riwayat</button>
+      </nav>
+      <p class="message" id="notice" role="status" hidden></p>
+
+      <form id="editor">
+        <fieldset class="card stack">
+          <legend>Info toko</legend>
+          <label>Nama toko
+            <input id="shop" maxlength="100" placeholder="Nama toko" required>
+          </label>
+          <label>Alamat / nama jalan <span class="optional">(opsional)</span>
+            <input id="address" maxlength="180" placeholder="Jl. …">
+          </label>
+          <div class="paired">
+            <label>Tanggal nota
+              <input id="receipt-date" type="date" required>
+            </label>
+            <label>No. nota asli <span class="optional">(opsional)</span>
+              <input id="reference" maxlength="40" placeholder="Mis. 018">
+            </label>
+          </div>
+        </fieldset>
+
+        <section class="item-section" aria-labelledby="items-heading">
+          <div class="section-heading">
+            <h2 id="items-heading">Barang</h2>
+            <button class="text-button" id="add" type="button">+ Tambah barang</button>
+          </div>
+          <div id="items" class="stack"></div>
+        </section>
+        <div class="bottom">
+          <div class="line total"><span>Total nota</span><strong id="editor-total">Rp0</strong></div>
+          <p class="error" id="editor-error" role="alert" hidden></p>
+          <button class="button primary" type="submit">Lihat Pratinjau</button>
+        </div>
+      </form>
+
+      <section id="history" aria-labelledby="history-heading" hidden>
+        <div class="section-heading">
+          <h2 id="history-heading" tabindex="-1">Riwayat Nota</h2>
+        </div>
+        <p class="card empty" id="empty-history">Belum ada nota yang disimpan.</p>
+        <ul class="history-list stack" id="history-list"></ul>
+      </section>
+
+      <section id="preview" aria-labelledby="preview-heading" hidden>
+        <div class="section-heading">
+          <h2 id="preview-heading" tabindex="-1">Pratinjau Nota</h2>
+          <button class="text-button" id="back" type="button">Edit Nota</button>
+        </div>
+        <article class="receipt card">
+          <div class="receipt-header">
+            <h3 id="print-shop"></h3>
+            <p id="print-address" class="receipt-address"></p>
+            <p id="print-meta" class="receipt-meta"></p>
+            <span class="paid">Lunas</span>
+          </div>
+          <ul id="print-items" class="receipt-list"></ul>
+          <div class="line total"><span>Total nota</span><strong id="print-total"></strong></div>
+          <div class="receipt-code" id="receipt-code">
+            <canvas id="qr" role="img" aria-label="QR isi nota"></canvas>
+          </div>
+        </article>
+        <p class="message" id="qr-error" role="status" hidden>Isi nota terlalu panjang untuk dimuat dalam satu QR.</p>
+        <div class="preview-actions" id="preview-actions">
+          <button class="button primary" type="button" id="save">Simpan Nota</button>
+          <button class="button" type="button" id="print">Cetak Nota</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <template id="item-template">
+    <div class="card item stack">
+      <label>Nama barang
+        <input class="item-name" maxlength="100" placeholder="Mis. Beras 5 kg" required>
+      </label>
+      <div class="item-fields">
+        <label>Jumlah
+          <input class="item-count" type="text" inputmode="decimal" maxlength="8" required>
+        </label>
+        <label>Harga satuan (Rp)
+          <input class="item-price" type="text" inputmode="numeric" maxlength="13" placeholder="0" required>
+        </label>
+        <button class="remove-button" type="button" aria-label="Hapus barang" title="Hapus barang">
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+    </div>
+  </template>
+</body>
+</html>
