@@ -164,7 +164,9 @@ final class ReceiptPdf {
 
     private static boolean requested(int page, PageRange[] ranges) {
         if (ranges == null) return true;
-        for (PageRange range : ranges) if (range.contains(page)) return true;
+        for (PageRange range : ranges) {
+            if (page >= range.getStart() && page <= range.getEnd()) return true;
+        }
         return false;
     }
 
