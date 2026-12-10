@@ -29,3 +29,15 @@ zip -q -j "$build/unsigned.apk" "$build/dex/classes.dex"
 
 output="${1:?Usage: bash android/build.sh output.apk}"
 "$tools/zipalign" -f -p 4 "$build/unsigned.apk" "$output"
+
+if [[ $# -ge 2 ]]; then
+    mkdir -p "$build/test-classes" "$build/test-dex"
+    "$tools/aapt2" link -I "$platform" --manifest "$project/android/test/AndroidManifest.xml" \
+        --min-sdk-version 26 --target-sdk-version 35 -o "$build/test.apk"
+    mapfile -t tests < <(find "$project/android/test" -name '*.java' -type f | sort)
+    javac --release 8 -encoding UTF-8 -classpath "$platform:$build/classes" -d "$build/test-classes" "${tests[@]}"
+    jar cf "$build/test.jar" -C "$build/test-classes" .
+    "$tools/d8" --min-api 26 --lib "$platform" --classpath "$build/classes.jar" --output "$build/test-dex" "$build/test.jar"
+    zip -q -j "$build/test.apk" "$build/test-dex/classes.dex"
+    "$tools/zipalign" -f -p 4 "$build/test.apk" "$2"
+fi
