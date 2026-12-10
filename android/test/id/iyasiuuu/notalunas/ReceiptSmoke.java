@@ -7,6 +7,7 @@ import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
@@ -17,6 +18,8 @@ import android.webkit.WebView;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -100,22 +103,45 @@ public final class ReceiptSmoke extends Instrumentation {
                 + "!document.getElementById('preview').hidden && !document.getElementById('back').hidden"
                 + " && !document.getElementById('save-pdf').hidden")), "Preview or actions missing");
 
-        ActivityMonitor picker = new ActivityMonitor(new IntentFilter(Intent.ACTION_CREATE_DOCUMENT),
-                new ActivityResult(Activity.RESULT_CANCELED, null), true);
+        require("true".equals(eval(web, "typeof window.NotaAndroid.savePdf === 'function'")),
+                "Android save bridge is missing");
+        File saved = new File(getTargetContext().getCacheDir(), "saved-smoke.pdf");
+        saved.delete();
+        IntentFilter documents = new IntentFilter(Intent.ACTION_CREATE_DOCUMENT);
+        documents.addCategory(Intent.CATEGORY_OPENABLE);
+        documents.addDataType("application/pdf");
+        Intent picked = new Intent().setData(Uri.fromFile(saved));
+        ActivityMonitor picker = new ActivityMonitor(documents, new ActivityResult(Activity.RESULT_OK, picked), true);
         addMonitor(picker);
         try {
             eval(web, "document.getElementById('save-pdf').click()");
             deadline = SystemClock.uptimeMillis() + 12_000;
             while (picker.getHits() == 0 && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100);
             require(picker.getHits() == 1, "Save PDF did not open the Android document picker");
+            while (!pdfFinished(saved) && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100);
+            require(pdfFinished(saved), "Save PDF did not write a complete file");
+            try (PdfRenderer renderer = new PdfRenderer(ParcelFileDescriptor.open(saved, ParcelFileDescriptor.MODE_READ_ONLY))) {
+                require(renderer.getPageCount() == 1, "Exported PDF could not be opened");
+            }
         } finally {
             removeMonitor(picker);
+            saved.delete();
         }
 
         require("true".equals(eval(web, "document.getElementById('back').click();"
                 + "!document.getElementById('editor').hidden && document.getElementById('preview').hidden")),
                 "Back did not return to the editor");
         runOnMainSync(screen::finish);
+    }
+
+    private static boolean pdfFinished(File file) throws Exception {
+        if (!file.isFile() || file.length() < 30) return false;
+        try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
+            byte[] end = new byte[16];
+            input.seek(input.length() - end.length);
+            input.readFully(end);
+            return new String(end, StandardCharsets.US_ASCII).contains("%%EOF");
+        }
     }
 
     private String eval(WebView view, String script) throws InterruptedException {
