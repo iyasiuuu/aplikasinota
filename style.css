@@ -18,6 +18,16 @@ body { margin: 0; }
 .shell { width: min(100%, 34rem); margin-inline: auto; padding-inline: 1rem; }
 .app-header { color: var(--paper); background: var(--dark); }
 .header-content { display: flex; align-items: center; gap: .65rem; min-height: 3.35rem; }
+.back-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin-inline-start: -.45rem;
+  border: 0;
+  color: var(--paper);
+  background: transparent;
+  font-size: 1.35rem;
+}
 .brand-icon {
   display: block;
   width: 2rem;
