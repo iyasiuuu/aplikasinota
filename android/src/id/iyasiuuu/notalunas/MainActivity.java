@@ -1,6 +1,8 @@
 package id.iyasiuuu.notalunas;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -9,14 +11,20 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.OperationCanceledException;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.print.PageRange;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
+import android.print.PrintDocumentInfo;
 import android.print.PrintJob;
 import android.print.PrintManager;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -29,10 +37,20 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
+
+import org.json.JSONException;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -40,12 +58,15 @@ public final class MainActivity extends Activity {
     private static final String INDEX = ROOT + "index.html";
     private static final int GREEN = 0xff183c2d;
     private static final int INK = 0xffe6f3e9;
+    private static final int CREATE_PDF = 401;
+    private static final ExecutorService DOCUMENT_IO = Executors.newSingleThreadExecutor();
 
     private FrameLayout root;
     private View splash;
     private WebView appView;
-    private WebView printView;
     private PrintJob printJob;
+    private File pendingPdf;
+    private boolean preparingPdf;
     private long openingStarted;
     private boolean openingEnding;
 
@@ -56,6 +77,13 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(GREEN);
         setContentView(root);
 
+        if (state != null && state.getString("pendingPdf") != null) {
+            pendingPdf = new File(getCacheDir(), state.getString("pendingPdf"));
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -67,7 +95,7 @@ public final class MainActivity extends Activity {
         }
 
         openingStarted = SystemClock.uptimeMillis();
-        appView = createWebView(true);
+        appView = createWebView();
         appView.setBackgroundColor(0xffeef2ee);
         appView.setAlpha(0);
         root.addView(appView, new FrameLayout.LayoutParams(-1, -1));
@@ -81,18 +109,17 @@ public final class MainActivity extends Activity {
 
         splash = createOpening();
         root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
-        splash.animate().alpha(1).setDuration(220).start();
         root.postDelayed(this::endOpening, 3500);
         appView.loadUrl(INDEX);
     }
 
-    private WebView createWebView(boolean interactive) {
+    private WebView createWebView() {
         WebView webView = new WebView(this);
         WebSettings settings = webView.getSettings();
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        settings.setJavaScriptEnabled(interactive);
-        settings.setDomStorageEnabled(interactive);
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setTextZoom(100);
         settings.setUseWideViewPort(true);
@@ -102,8 +129,8 @@ public final class MainActivity extends Activity {
 
     private View createOpening() {
         FrameLayout panel = new FrameLayout(this);
-        panel.setBackgroundColor(GREEN);
-        panel.setAlpha(.8f);
+        panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xff21523b, GREEN, 0xff0e271c}));
         LinearLayout stack = new LinearLayout(this);
         stack.setOrientation(LinearLayout.VERTICAL);
         stack.setGravity(Gravity.CENTER);
@@ -118,8 +145,9 @@ public final class MainActivity extends Activity {
         logo.setBackground(badge);
         logo.setClipToOutline(true);
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams logoSize = new LinearLayout.LayoutParams(dp(112), dp(112));
-        logoSize.bottomMargin = dp(12);
+        logo.setElevation(dp(8));
+        LinearLayout.LayoutParams logoSize = new LinearLayout.LayoutParams(dp(104), dp(104));
+        logoSize.bottomMargin = dp(18);
         stack.addView(logo, logoSize);
 
         TextView title = new TextView(this);
@@ -130,12 +158,22 @@ public final class MainActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         stack.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
-        ProgressBar progress = new ProgressBar(this);
+        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
         progress.setContentDescription("Memuat aplikasi");
         progress.setIndeterminateTintList(ColorStateList.valueOf(INK));
-        LinearLayout.LayoutParams progressSize = new LinearLayout.LayoutParams(dp(23), dp(23));
-        progressSize.topMargin = dp(20);
+        LinearLayout.LayoutParams progressSize = new LinearLayout.LayoutParams(dp(104), dp(8));
+        progressSize.topMargin = dp(23);
         stack.addView(progress, progressSize);
+
+        stack.setAlpha(0);
+        stack.setTranslationY(dp(16));
+        logo.setScaleX(.86f);
+        logo.setScaleY(.86f);
+        stack.animate().alpha(1).translationY(0).setDuration(450)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        logo.animate().scaleX(1).scaleY(1).setDuration(550)
+                .setInterpolator(new DecelerateInterpolator()).start();
         return panel;
     }
 
@@ -146,15 +184,26 @@ public final class MainActivity extends Activity {
     private void endOpening() {
         if (openingEnding || splash == null || isDestroyed()) return;
         openingEnding = true;
-        long delay = Math.max(0, 650 - (SystemClock.uptimeMillis() - openingStarted));
+        long delay = Math.max(0, 850 - (SystemClock.uptimeMillis() - openingStarted));
         root.postDelayed(() -> {
             if (isDestroyed()) return;
-            appView.animate().alpha(1).setDuration(230).start();
-            splash.animate().alpha(0).setDuration(230).withEndAction(() -> {
+            appView.animate().alpha(1).setDuration(280).start();
+            splash.animate().alpha(0).scaleX(1.025f).scaleY(1.025f).setDuration(300).withEndAction(() -> {
                 root.removeView(splash);
                 splash = null;
             }).start();
         }, delay);
+    }
+
+    @Override
+    public void onBackPressed() {
+        navigateBack();
+    }
+
+    private void navigateBack() {
+        appView.evaluateJavascript("typeof window.notaBack === 'function' && window.notaBack()", result -> {
+            if (!"true".equals(result) && !isDestroyed()) finish();
+        });
     }
 
     private class LocalAssets extends WebViewClient {
@@ -206,54 +255,169 @@ public final class MainActivity extends Activity {
 
     private final class ReceiptCommands {
         @JavascriptInterface
-        public void printReceipt(String markup, String paper) {
-            if (markup == null || markup.length() > 2_000_000) return;
-            runOnUiThread(() -> openPrintDialog(markup, paper));
+        public void printReceipt(String json, String paper) {
+            handleReceipt(json, paper, false);
+        }
+
+        @JavascriptInterface
+        public void savePdf(String json, String paper) {
+            handleReceipt(json, paper, true);
         }
     }
 
-    private void openPrintDialog(String markup, String paper) {
+    private void handleReceipt(String json, String paper, boolean save) {
+        String size = "58".equals(paper) || "80".equals(paper) ? paper : "a4";
+        try {
+            ReceiptPdf.Receipt receipt = new ReceiptPdf.Receipt(json);
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                if (save) preparePdf(receipt, size);
+                else openPrintDialog(receipt, size);
+            });
+        } catch (JSONException | IllegalArgumentException e) {
+            showMessage("Data nota tidak bisa dibaca. Buka ulang pratinjau lalu coba lagi.");
+        }
+    }
+
+    private void openPrintDialog(ReceiptPdf.Receipt receipt, String paper) {
         if (isDestroyed() || (printJob != null && !printJob.isCompleted()
                 && !printJob.isCancelled() && !printJob.isFailed())) return;
-        if (printView != null) printView.destroy();
         PrintManager printer = (PrintManager) getSystemService(PRINT_SERVICE);
         if (printer == null) {
             Toast.makeText(this, "Layanan cetak Android tidak tersedia.", Toast.LENGTH_SHORT).show();
             return;
         }
-        String size = "58".equals(paper) || "80".equals(paper) ? paper : "a4";
-        printView = createWebView(false);
-        printView.setWebViewClient(new LocalAssets() {
-            private boolean started;
+        printJob = printer.print("Nota", new PrintDocumentAdapter() {
+            private ReceiptPdf document;
+            @Override
+            public void onLayout(PrintAttributes oldAttrs, PrintAttributes newAttrs,
+                    CancellationSignal signal, LayoutResultCallback callback, Bundle extras) {
+                if (signal.isCanceled()) {
+                    callback.onLayoutCancelled();
+                    return;
+                }
+                try {
+                    document = ReceiptPdf.forPrint(receipt, paper, newAttrs);
+                    PrintDocumentInfo info = new PrintDocumentInfo.Builder("Nota.pdf")
+                            .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                            .setPageCount(document.pageCount()).build();
+                    callback.onLayoutFinished(info, !newAttrs.equals(oldAttrs));
+                } catch (JSONException | IllegalArgumentException e) {
+                    callback.onLayoutFailed("Ukuran kertas tidak cocok untuk nota.");
+                }
+            }
 
             @Override
-            public void onPageFinished(WebView view, String url) {
-                if (started || isDestroyed()) return;
-                started = true;
-                PrintAttributes.Builder attributes = new PrintAttributes.Builder()
-                        .setMediaSize(mediaSize(size))
-                        .setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME)
-                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS);
-                PrintDocumentAdapter adapter = view.createPrintDocumentAdapter("Nota");
-                printJob = printer.print("Nota", adapter, attributes.build());
+            public void onWrite(PageRange[] ranges, ParcelFileDescriptor destination,
+                    CancellationSignal signal, WriteResultCallback callback) {
+                ReceiptPdf content = document;
+                ArrayList<PageRange> selected = new ArrayList<>();
+                for (PageRange range : ranges) {
+                    int last = Math.min(range.getEnd(), content.pageCount() - 1);
+                    if (last >= range.getStart()) selected.add(new PageRange(range.getStart(), last));
+                }
+                PageRange[] result = selected.toArray(new PageRange[0]);
+                DOCUMENT_IO.execute(() -> {
+                    try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(destination)) {
+                        if (result.length == 0) throw new IOException("No requested pages");
+                        content.write(output, result, signal);
+                    } catch (OperationCanceledException e) {
+                        callback.onWriteCancelled();
+                        return;
+                    } catch (IOException | IllegalStateException e) {
+                        callback.onWriteFailed("PDF untuk cetak tidak bisa dibuat.");
+                        return;
+                    }
+                    if (signal.isCanceled()) callback.onWriteCancelled();
+                    else callback.onWriteFinished(result);
+                });
             }
-        });
-        String html = "<!doctype html><html lang=\"id\" data-paper=\"" + size
-                + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">"
-                + "<link rel=\"stylesheet\" href=\"" + ROOT + "style.css\"></head>"
-                + "<body><main class=\"shell\">" + markup + "</main></body></html>";
-        printView.loadDataWithBaseURL(ROOT, html, "text/html", "UTF-8", null);
+        }, ReceiptPdf.defaults(paper));
     }
 
-    private static PrintAttributes.MediaSize mediaSize(String size) {
-        if ("a4".equals(size)) return PrintAttributes.MediaSize.ISO_A4;
-        int width = "58".equals(size) ? 2283 : 3150;
-        return new PrintAttributes.MediaSize("NOTA_" + size, "Thermal " + size + " mm", width, 7874);
+    private void preparePdf(ReceiptPdf.Receipt receipt, String paper) {
+        if (preparingPdf || pendingPdf != null) return;
+        preparingPdf = true;
+        DOCUMENT_IO.execute(() -> {
+            File pdf = null;
+            try {
+                pdf = File.createTempFile("nota-", ".pdf", getCacheDir());
+                try (OutputStream output = new FileOutputStream(pdf)) {
+                    ReceiptPdf.forFile(receipt, paper).write(output, null, null);
+                }
+                File completed = pdf;
+                runOnUiThread(() -> selectPdfDestination(completed));
+            } catch (IOException | JSONException | IllegalArgumentException e) {
+                if (pdf != null) pdf.delete();
+                runOnUiThread(() -> {
+                    preparingPdf = false;
+                    showMessage("PDF belum bisa dibuat. Coba lagi.");
+                });
+            }
+        });
+    }
+
+    private void selectPdfDestination(File pdf) {
+        preparingPdf = false;
+        if (isFinishing() || isDestroyed()) {
+            pdf.delete();
+            return;
+        }
+        pendingPdf = pdf;
+        Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/pdf")
+                .putExtra(Intent.EXTRA_TITLE, "Nota.pdf");
+        try {
+            startActivityForResult(picker, CREATE_PDF);
+        } catch (ActivityNotFoundException e) {
+            pendingPdf = null;
+            pdf.delete();
+            showMessage("Pemilih folder Android tidak tersedia.");
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (pendingPdf != null) state.putString("pendingPdf", pendingPdf.getName());
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != CREATE_PDF || pendingPdf == null) return;
+        File pdf = pendingPdf;
+        pendingPdf = null;
+        Uri destination = result == RESULT_OK && data != null ? data.getData() : null;
+        if (destination == null) {
+            pdf.delete();
+            return;
+        }
+        DOCUMENT_IO.execute(() -> {
+            try (FileInputStream input = new FileInputStream(pdf);
+                 OutputStream output = getContentResolver().openOutputStream(destination)) {
+                if (output == null) throw new IOException("No output stream");
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                showMessage("PDF tersimpan.");
+            } catch (IOException | SecurityException e) {
+                showMessage("PDF belum tersimpan. Pilih folder lain dan coba lagi.");
+            } finally {
+                pdf.delete();
+            }
+        });
+    }
+
+    private void showMessage(String message) {
+        runOnUiThread(() -> {
+            if (!isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        });
     }
 
     @Override
     protected void onDestroy() {
-        if (printView != null) printView.destroy();
         if (appView != null) {
             appView.removeJavascriptInterface("NotaAndroid");
             root.removeView(appView);
