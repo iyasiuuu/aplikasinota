@@ -96,6 +96,8 @@ input {
 .bottom { position: sticky; bottom: 0; margin-top: .55rem; padding-block: .45rem max(.5rem, env(safe-area-inset-bottom)); background: #eef2ee; border-top: 1px solid var(--line); }
 
 .button { width: 100%; border: 1px solid #aec6b5; background: var(--soft); color: var(--green); padding-inline: .6rem; }
+.date-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; margin-top: .2rem; }
+.date-controls input { margin-top: 0; }
 .primary { border-color: var(--green); background: var(--green); color: var(--paper); }
 .preview-actions { display: grid; gap: .5rem; margin-top: .6rem; }
 .paper-setting { display: flex; gap: .5rem; align-items: center; justify-content: space-between; }

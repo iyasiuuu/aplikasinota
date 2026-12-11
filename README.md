@@ -6,7 +6,8 @@ Unduh [Nota-Lunas.apk](https://github.com/iyasiuuu/aplikasinota/releases/latest/
 
 Untuk printer thermal 58 mm yang mendukung ESC/POS melalui Bluetooth Classic (SPP), buka **Cetak Bluetooth (58 mm)**. Izinkan akses Bluetooth, lalu pilih printer yang sudah dipasangkan atau ketuk **Cari printer** untuk memasangkan dari aplikasi.
 
-- Isi nama toko, alamat, tanggal, dan rincian barang untuk menghitung total.
+- Tanggal nota otomatis mengikuti tanggal perangkat. Pilih tanggal sendiri atau ketuk **Hari ini** untuk mengembalikan tanggal otomatis.
+- Isi nama toko, alamat, dan rincian barang untuk menghitung total.
 - Lihat pratinjau, simpan ke riwayat, atau cetak nota.
 - Pindai QR pada nota untuk membaca rincian transaksi.
 - Riwayat disimpan di browser perangkat yang dipakai.

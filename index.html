@@ -9,9 +9,9 @@
   <link rel="icon" href="./icon-192.png?v=3" type="image/png">
   <link rel="apple-touch-icon" href="./icon-192.png?v=3">
   <link rel="manifest" href="./app.webmanifest?v=3">
-  <link rel="stylesheet" href="./style.css?v=4">
+  <link rel="stylesheet" href="./style.css?v=5">
   <script defer src="./qr.js"></script>
-  <script defer src="./app.js?v=5"></script>
+  <script defer src="./app.js?v=6"></script>
 </head>
 <body>
   <div class="app">
@@ -43,6 +43,13 @@
           <label>No. nota asli <span class="optional">(opsional)</span>
             <input id="reference" maxlength="40" placeholder="Mis. 018">
           </label>
+          <div>
+            <label for="note-date">Tanggal nota</label>
+            <div class="date-controls">
+              <input id="note-date" type="date" min="0001-01-01" max="9999-12-31" required>
+              <button class="button" id="use-today" type="button">Hari ini</button>
+            </div>
+          </div>
         </fieldset>
 
         <section class="item-section" aria-labelledby="items-heading">

@@ -26,6 +26,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class ReceiptSmoke extends Instrumentation {
+    private static final String CUSTOM_DATE = "2025-02-03";
+    private static final String DATE_LABEL = "3 Februari 2025";
+
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -49,6 +52,7 @@ public final class ReceiptSmoke extends Instrumentation {
 
     private void verifyPdf() throws Exception {
         String data = "{\"shop\":\"Toko Contoh\",\"address\":\"Jl. Melati\",\"reference\":\"Nota 018\","
+                + "\"date\":\"" + DATE_LABEL + "\","
                 + "\"total\":\"Rp75.000\",\"items\":[{\"name\":\"Beras\",\"detail\":\"1 × Rp75.000\",\"amount\":\"Rp75.000\"}],\"qr\":\"\"}";
         ReceiptPdf.Receipt receipt = new ReceiptPdf.Receipt(data);
         verifyThermal(receipt);
@@ -123,12 +127,27 @@ public final class ReceiptSmoke extends Instrumentation {
             SystemClock.sleep(150);
         }
         require("true".equals(eval(web, "typeof window.notaBack === 'function'")), "Offline app did not load");
+        require("true".equals(eval(web, "fillDraft({...loadDraft(), date:'" + CUSTOM_DATE + "', customDate:undefined});"
+                + "document.getElementById('note-date').value === localDate()")), "An old draft did not get today's date");
+        String setCustomDate = "document.getElementById('note-date').value='" + CUSTOM_DATE + "';"
+                + "document.getElementById('note-date').dispatchEvent(new Event('input', {bubbles:true}));";
+        require("true".equals(eval(web, setCustomDate + "fillDraft(loadDraft());"
+                + "document.getElementById('note-date').value === '" + CUSTOM_DATE + "'")),
+                "Custom date was lost when reopening the draft");
+        require("true".equals(eval(web, "document.getElementById('use-today').click();"
+                + "!loadDraft().customDate && document.getElementById('note-date').value === localDate()")),
+                "Hari ini did not restore the automatic date");
         require("true".equals(eval(web, "document.getElementById('shop').value='Toko Contoh';"
+                + setCustomDate
                 + "document.querySelector('.item-name').value='Beras';document.querySelector('.item-price').value='75000';"
                 + "document.getElementById('editor').querySelector('button[type=submit]').click();"
                 + "!document.getElementById('preview').hidden && !document.getElementById('back').hidden"
                 + " && !document.getElementById('save-pdf').hidden"
                 + " && !document.getElementById('print-bluetooth').hidden")), "Preview or actions missing");
+        require("true".equals(eval(web, "document.getElementById('print-meta').textContent === '" + DATE_LABEL + "'"
+                + " && JSON.parse(documentData(currentNote)).date === '" + DATE_LABEL + "'"
+                + " && qrPayload(currentNote).includes('Tanggal " + DATE_LABEL + "')")),
+                "Custom date missing from the receipt preview, print data, or QR");
 
         require("true".equals(eval(web, "typeof window.NotaAndroid.savePdf === 'function'")),
                 "Android save bridge is missing");
@@ -156,8 +175,14 @@ public final class ReceiptSmoke extends Instrumentation {
         }
 
         require("true".equals(eval(web, "document.getElementById('back').click();"
-                + "!document.getElementById('editor').hidden && document.getElementById('preview').hidden")),
+                + "!document.getElementById('editor').hidden && document.getElementById('preview').hidden"
+                + " && document.getElementById('note-date').value === '" + CUSTOM_DATE + "'")),
                 "Back did not return to the editor");
+        require("true".equals(eval(web, "document.getElementById('editor').querySelector('button[type=submit]').click();"
+                + "document.getElementById('save').click();"
+                + "readHistory()[0].date === '" + CUSTOM_DATE + "'"
+                + " && document.getElementById('note-date').value === localDate() && !loadDraft().customDate")),
+                "Saved receipt or new draft has the wrong date");
         runOnMainSync(screen::finish);
     }
 

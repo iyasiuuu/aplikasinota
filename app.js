@@ -7,13 +7,14 @@ const notePrefix = 'nota-lunas:nota:';
 const draftKey = 'nota-lunas:draf';
 const paperKey = 'nota-lunas:ukuran-kertas';
 const paperSize = get('paper-size');
+const noteDate = get('note-date');
 const numbers = new Intl.NumberFormat('id-ID');
 const dates = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
 const rupiah = (value) => 'Rp' + numbers.format(value);
 const correctionLevelM = 0;
 const blankRow = () => ({ name: '', count: '1', price: '' });
 let draftId;
-let draftDate;
+let customDate = false;
 let currentNote;
 let previewOrigin;
 
@@ -21,6 +22,10 @@ function localDate() {
   const now = new Date();
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
     .map((part) => String(part).padStart(2, '0')).join('-');
+}
+
+function updateToday() {
+  if (!customDate) noteDate.value = localDate();
 }
 
 function newId() {
@@ -56,7 +61,7 @@ function readForm() {
     id: draftId,
     shop: get('shop').value,
     address: get('address').value,
-    date: draftDate,
+    date: noteDate.value,
     reference: get('reference').value,
     rows: Array.from(items.children, (card) => ({
       name: card.querySelector('.item-name').value,
@@ -96,7 +101,6 @@ function fallbackDraft() {
     id: newId(),
     shop: recent?.shop ?? '',
     address: recent?.address ?? '',
-    date: localDate(),
     reference: '',
     rows: [blankRow()]
   };
@@ -104,7 +108,7 @@ function fallbackDraft() {
 
 function rememberDraft() {
   try {
-    sessionStorage.setItem(draftKey, JSON.stringify(readForm()));
+    sessionStorage.setItem(draftKey, JSON.stringify({ ...readForm(), customDate }));
   } catch {
     // Editing still works when the browser blocks session storage.
   }
@@ -127,6 +131,7 @@ function message(text = '') {
 }
 
 function refreshEditor() {
+  updateToday();
   const rows = normalizeRows(readForm().rows).filter((row) => row.count !== null && row.price !== null);
   get('editor-total').textContent = rupiah(noteTotal(rows));
   get('editor-error').hidden = true;
@@ -153,7 +158,8 @@ function appendRow(row) {
 
 function fillDraft(draft) {
   draftId = draft.id;
-  draftDate = draft.date || localDate();
+  customDate = draft.customDate === true;
+  if (customDate) noteDate.value = draft.date;
   for (const [id, value] of [
     ['shop', draft.shop], ['address', draft.address], ['reference', draft.reference]
   ]) {
@@ -177,6 +183,7 @@ function show(view) {
 }
 
 function showEditor() {
+  updateToday();
   show('editor');
   get('shop').focus({ preventScroll: true });
 }
@@ -201,11 +208,14 @@ function noteReference(note) {
   return note.reference ? 'Nota ' + note.reference : '';
 }
 
-function historyMeta(note) {
+function formatNoteDate(note) {
   const recordedDate = new Date(note.date + 'T00:00:00Z');
   const date = Number.isNaN(recordedDate.getTime()) ? new Date(note.savedAt) : recordedDate;
-  const dateLabel = Number.isNaN(date.getTime()) ? '' : dates.format(date);
-  return [noteReference(note), dateLabel].filter(Boolean).join(' • ');
+  return Number.isNaN(date.getTime()) ? '' : dates.format(date);
+}
+
+function noteMeta(note) {
+  return [noteReference(note), formatNoteDate(note)].filter(Boolean).join(' • ');
 }
 
 function itemDetail(row) {
@@ -213,11 +223,13 @@ function itemDetail(row) {
 }
 
 function qrPayload(note) {
+  const date = formatNoteDate(note);
   return [
     'NOTA LUNAS',
     note.shop,
     ...(note.address ? [note.address] : []),
     ...(note.reference ? [noteReference(note)] : []),
+    ...(date ? ['Tanggal ' + date] : []),
     '',
     ...note.rows.map((row) => row.name + ' | ' + itemDetail(row) + ' = ' + rupiah(rowTotal(row))),
     '',
@@ -263,9 +275,9 @@ function renderPreview(note, origin) {
   get('print-shop').textContent = note.shop;
   get('print-address').textContent = note.address;
   get('print-address').hidden = !note.address;
-  const reference = get('print-meta');
-  reference.textContent = noteReference(note);
-  reference.hidden = !note.reference;
+  const meta = get('print-meta');
+  meta.textContent = noteMeta(note);
+  meta.hidden = !meta.textContent;
   get('print-items').replaceChildren(...note.rows.map((row) =>
     line(row.name, rowTotal(row), itemDetail(row), 'li')));
   get('print-total').textContent = rupiah(noteTotal(note.rows));
@@ -290,7 +302,7 @@ function showHistory() {
       button.className = 'card history-entry';
       const detail = document.createElement('p');
       detail.className = 'history-summary';
-      detail.textContent = historyMeta(note);
+      detail.textContent = noteMeta(note);
       detail.hidden = !detail.textContent;
       button.append(line(note.shop, noteTotal(note.rows)), detail);
       button.addEventListener('click', () => renderPreview(note, 'history'));
@@ -329,7 +341,6 @@ function saveCurrentNote() {
     id: newId(),
     shop: saved.shop,
     address: saved.address,
-    date: localDate(),
     reference: '',
     rows: [blankRow()]
   });
@@ -339,6 +350,7 @@ function saveCurrentNote() {
 
 function previewDraft(event) {
   event.preventDefault();
+  updateToday();
   const form = readForm();
   const rows = normalizeRows(form.rows);
   get('shop').setCustomValidity(form.shop.trim() ? '' : 'Isi nama toko.');
@@ -364,8 +376,16 @@ function previewDraft(event) {
 }
 
 editor.addEventListener('input', (event) => {
+  if (event.target === noteDate) customDate = true;
   event.target.setCustomValidity('');
   refreshEditor();
+});
+get('use-today').addEventListener('click', () => {
+  customDate = false;
+  refreshEditor();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) updateToday();
 });
 editor.addEventListener('submit', previewDraft);
 get('add').addEventListener('click', () => {
@@ -410,6 +430,7 @@ function documentData(note) {
     shop: note.shop,
     address: note.address,
     reference: noteReference(note),
+    date: formatNoteDate(note),
     total: rupiah(noteTotal(note.rows)),
     items: note.rows.map((row) => ({
       name: row.name,
@@ -443,7 +464,7 @@ if (new URLSearchParams(location.search).get('contoh') === '1') {
     shop: 'Toko Bapak',
     address: 'Jl. Melati No. 12',
     reference: '018',
-    date: '2026-12-10',
+    date: localDate(),
     rows: [
       { name: 'Beras 5 kg', count: 1000, price: 75000 },
       { name: 'Gula pasir 1 kg', count: 1000, price: 18000 }

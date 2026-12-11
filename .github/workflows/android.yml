@@ -78,4 +78,4 @@ jobs:
           fi
           gh release create "$tag" "$RUNNER_TEMP/Nota-Lunas.apk" \
             --target "$GITHUB_SHA" --title "Nota Lunas Android $VERSION_NAME" --latest \
-            --notes "Cetak nota 58 mm langsung dari pratinjau ke printer ESC/POS Bluetooth Classic yang kompatibel. Izinkan akses Perangkat sekitar, pilih printer yang sudah dipasangkan, atau gunakan Cari printer."
+            --notes "Nota baru otomatis memakai tanggal hari ini dari HP. Pilih tanggal sendiri atau ketuk Hari ini untuk mereset. Tanggal tampil di pratinjau, riwayat, QR, PDF, dan hasil cetak Bluetooth."

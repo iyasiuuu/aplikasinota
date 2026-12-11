@@ -36,6 +36,7 @@ final class ReceiptPdf {
         final String shop;
         final String address;
         final String reference;
+        final String date;
         final String total;
         final JSONArray items;
         final Bitmap qr;
@@ -46,6 +47,7 @@ final class ReceiptPdf {
             shop = data.getString("shop");
             address = data.getString("address");
             reference = data.getString("reference");
+            date = data.optString("date");
             total = data.getString("total");
             items = data.getJSONArray("items");
 
@@ -226,6 +228,7 @@ final class ReceiptPdf {
         header.add(text(receipt.shop, width, 14, true, CENTER));
         if (!receipt.address.isEmpty()) header.add(text(receipt.address, width, 9, false, CENTER));
         if (!receipt.reference.isEmpty()) header.add(text(receipt.reference, width, 9, false, CENTER));
+        if (!receipt.date.isEmpty()) header.add(text(receipt.date, width, 9, false, CENTER));
         header.add(text("Lunas", width, 9, true, CENTER));
         add(new Block(height(header) + mm(3), canvas -> {
             int y = 0;
