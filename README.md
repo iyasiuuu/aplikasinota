@@ -8,9 +8,10 @@ Untuk printer thermal 58 mm yang mendukung ESC/POS melalui Bluetooth Classic (SP
 
 - Tanggal nota otomatis mengikuti tanggal perangkat. Pilih tanggal sendiri atau ketuk **Hari ini** untuk mengembalikan tanggal otomatis.
 - Isi nama toko, alamat, dan rincian barang untuk menghitung total.
+- Isi **Uang awal belanja** jika ingin menghitung kembalian dan mencantumkannya di nota.
 - Lihat pratinjau, simpan ke riwayat, atau cetak nota.
 - Pindai QR pada nota untuk membaca rincian transaksi.
-- Riwayat disimpan di browser perangkat yang dipakai.
+- Riwayat disimpan di perangkat yang dipakai. Gunakan **Hapus** di samping nota untuk menghapusnya setelah konfirmasi.
 
 ## Jalankan di komputer
 

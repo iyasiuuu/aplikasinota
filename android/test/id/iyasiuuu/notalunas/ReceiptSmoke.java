@@ -53,6 +53,7 @@ public final class ReceiptSmoke extends Instrumentation {
     private void verifyPdf() throws Exception {
         String data = "{\"shop\":\"Toko Contoh\",\"address\":\"Jl. Melati\",\"reference\":\"Nota 018\","
                 + "\"date\":\"" + DATE_LABEL + "\","
+                + "\"payment\":{\"cash\":\"Rp100.000\",\"change\":\"Rp25.000\"},"
                 + "\"total\":\"Rp75.000\",\"items\":[{\"name\":\"Beras\",\"detail\":\"1 × Rp75.000\",\"amount\":\"Rp75.000\"}],\"qr\":\"\"}";
         ReceiptPdf.Receipt receipt = new ReceiptPdf.Receipt(data);
         verifyThermal(receipt);
@@ -95,8 +96,10 @@ public final class ReceiptSmoke extends Instrumentation {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ReceiptPdf.forFile(receipt, "58").writeThermal(output);
         byte[] bytes = output.toByteArray();
-        require(bytes.length > 13 && bytes[0] == 0x1b && bytes[1] == 0x40, "Missing ESC/POS reset");
-        int offset = 2;
+        require(bytes.length > 16 && bytes[0] == 0x1b && bytes[1] == 0x40
+                && bytes[2] == 0x1b && bytes[3] == 0x61 && bytes[4] == 0,
+                "Missing ESC/POS reset or left alignment");
+        int offset = 5;
         int end = bytes.length - 3;
         boolean hasInk = false;
         while (offset < end) {
@@ -140,6 +143,7 @@ public final class ReceiptSmoke extends Instrumentation {
         require("true".equals(eval(web, "document.getElementById('shop').value='Toko Contoh';"
                 + setCustomDate
                 + "document.querySelector('.item-name').value='Beras';document.querySelector('.item-price').value='75000';"
+                + "document.getElementById('cash').value='100.000';"
                 + "document.getElementById('editor').querySelector('button[type=submit]').click();"
                 + "!document.getElementById('preview').hidden && !document.getElementById('back').hidden"
                 + " && !document.getElementById('save-pdf').hidden"
@@ -148,6 +152,11 @@ public final class ReceiptSmoke extends Instrumentation {
                 + " && JSON.parse(documentData(currentNote)).date === '" + DATE_LABEL + "'"
                 + " && qrPayload(currentNote).includes('Tanggal " + DATE_LABEL + "')")),
                 "Custom date missing from the receipt preview, print data, or QR");
+        require("true".equals(eval(web, "document.getElementById('print-change').textContent === 'Rp25.000'"
+                + " && JSON.parse(documentData(currentNote)).payment.cash === 'Rp100.000'"
+                + " && JSON.parse(documentData(currentNote)).payment.change === 'Rp25.000'"
+                + " && document.getElementById('qr').getBoundingClientRect().width <= 150")),
+                "Receipt payment or compact QR missing");
 
         require("true".equals(eval(web, "typeof window.NotaAndroid.savePdf === 'function'")),
                 "Android save bridge is missing");
@@ -181,8 +190,22 @@ public final class ReceiptSmoke extends Instrumentation {
         require("true".equals(eval(web, "document.getElementById('editor').querySelector('button[type=submit]').click();"
                 + "document.getElementById('save').click();"
                 + "readHistory()[0].date === '" + CUSTOM_DATE + "'"
+                + " && readHistory()[0].cash === 100000 && document.getElementById('cash').value === ''"
                 + " && document.getElementById('note-date').value === localDate() && !loadDraft().customDate")),
                 "Saved receipt or new draft has the wrong date");
+        require("true".equals(eval(web, "document.getElementById('history-tab').click();"
+                + "document.querySelector('.history-delete').click();"
+                + "document.getElementById('delete-note-dialog').open && window.notaBack()"
+                + " && !document.getElementById('delete-note-dialog').open && readHistory().length === 1")),
+                "Cancel must keep the saved receipt");
+        eval(web, "document.querySelector('.history-delete').click();"
+                + "document.querySelector('#delete-note-dialog [value=delete]').click();");
+        deadline = SystemClock.uptimeMillis() + 5000;
+        while (!"true".equals(eval(web, "readHistory().length === 0")) && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(100);
+        }
+        require("true".equals(eval(web, "readHistory().length === 0"
+                + " && !document.getElementById('empty-history').hidden")), "Confirmed deletion did not clear history");
         runOnMainSync(screen::finish);
     }
 

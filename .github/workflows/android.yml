@@ -78,4 +78,4 @@ jobs:
           fi
           gh release create "$tag" "$RUNNER_TEMP/Nota-Lunas.apk" \
             --target "$GITHUB_SHA" --title "Nota Lunas Android $VERSION_NAME" --latest \
-            --notes "Nota baru otomatis memakai tanggal hari ini dari HP. Pilih tanggal sendiri atau ketuk Hari ini untuk mereset. Tanggal tampil di pratinjau, riwayat, QR, PDF, dan hasil cetak Bluetooth."
+            --notes "Kolom uang awal menghitung kembalian. Nota tersimpan bisa dihapus satu per satu. Format struk diperbarui dengan kolom harga yang rapi dan QR lebih kecil."

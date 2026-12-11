@@ -8,15 +8,19 @@ const draftKey = 'nota-lunas:draf';
 const paperKey = 'nota-lunas:ukuran-kertas';
 const paperSize = get('paper-size');
 const noteDate = get('note-date');
+const cashInput = get('cash');
+const deleteDialog = get('delete-note-dialog');
 const numbers = new Intl.NumberFormat('id-ID');
 const dates = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
 const rupiah = (value) => 'Rp' + numbers.format(value);
 const correctionLevelM = 0;
+const qrModulePixels = 8;
 const blankRow = () => ({ name: '', count: '1', price: '' });
 let draftId;
 let customDate = false;
 let currentNote;
 let previewOrigin;
+let noteToDelete;
 
 function localDate() {
   const now = new Date();
@@ -41,11 +45,12 @@ function parseCount(value) {
   return count > 0 ? count : null;
 }
 
-function parsePrice(value) {
+function parseRupiah(value, maxDigits) {
   const text = value.trim().replace(/^rp\s*/i, '');
-  if (/^\d{1,9}$/.test(text)) return Number(text);
-  if (/^\d{1,3}(?:\.\d{3}){1,2}$/.test(text)) return Number(text.replaceAll('.', ''));
-  return null;
+  if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(text)) return null;
+  const digits = text.replaceAll('.', '');
+  const amount = Number(digits);
+  return digits.length <= maxDigits && Number.isSafeInteger(amount) ? amount : null;
 }
 
 function rowTotal(row) {
@@ -63,6 +68,7 @@ function readForm() {
     address: get('address').value,
     date: noteDate.value,
     reference: get('reference').value,
+    cash: cashInput.value,
     rows: Array.from(items.children, (card) => ({
       name: card.querySelector('.item-name').value,
       count: card.querySelector('.item-count').value,
@@ -75,7 +81,7 @@ function normalizeRows(rows) {
   return rows.map((row) => ({
     name: row.name.trim(),
     count: parseCount(row.count),
-    price: parsePrice(row.price)
+    price: parseRupiah(row.price, 9)
   }));
 }
 
@@ -132,8 +138,19 @@ function message(text = '') {
 
 function refreshEditor() {
   updateToday();
-  const rows = normalizeRows(readForm().rows).filter((row) => row.count !== null && row.price !== null);
-  get('editor-total').textContent = rupiah(noteTotal(rows));
+  cashInput.setCustomValidity('');
+  const rows = normalizeRows(readForm().rows);
+  const validRows = rows.filter((row) => row.count !== null && row.price !== null);
+  const total = noteTotal(validRows);
+  get('editor-total').textContent = rupiah(total);
+  const cash = parseRupiah(cashInput.value, 16);
+  const change = get('editor-change');
+  change.hidden = cash === null || !Number.isSafeInteger(total) || rows.length !== validRows.length;
+  if (!change.hidden) {
+    change.classList.toggle('error', cash < total);
+    get('editor-change-label').textContent = cash < total ? 'Kurang bayar' : 'Kembalian';
+    get('editor-change-amount').textContent = rupiah(Math.abs(cash - total));
+  }
   get('editor-error').hidden = true;
   for (const button of items.querySelectorAll('.remove-button')) {
     button.hidden = items.children.length === 1;
@@ -161,7 +178,8 @@ function fillDraft(draft) {
   customDate = draft.customDate === true;
   if (customDate) noteDate.value = draft.date;
   for (const [id, value] of [
-    ['shop', draft.shop], ['address', draft.address], ['reference', draft.reference]
+    ['shop', draft.shop], ['address', draft.address], ['reference', draft.reference],
+    ['cash', draft.cash ?? '']
   ]) {
     const input = get(id);
     input.value = value;
@@ -222,8 +240,15 @@ function itemDetail(row) {
   return numbers.format(row.count / 1000) + ' × ' + rupiah(row.price);
 }
 
+function paymentFor(note, total) {
+  if (!Number.isSafeInteger(note.cash) || note.cash < total) return null;
+  return { cash: rupiah(note.cash), change: rupiah(note.cash - total) };
+}
+
 function qrPayload(note) {
   const date = formatNoteDate(note);
+  const total = noteTotal(note.rows);
+  const payment = paymentFor(note, total);
   return [
     'NOTA LUNAS',
     note.shop,
@@ -233,7 +258,8 @@ function qrPayload(note) {
     '',
     ...note.rows.map((row) => row.name + ' | ' + itemDetail(row) + ' = ' + rupiah(rowTotal(row))),
     '',
-    'Total ' + rupiah(noteTotal(note.rows))
+    'Total ' + rupiah(total),
+    ...(payment ? ['Tunai ' + payment.cash, 'Kembalian ' + payment.change] : [])
   ].join('\n');
 }
 
@@ -253,9 +279,12 @@ function renderCode(payload) {
   get('receipt-code').hidden = false;
   get('qr-error').hidden = true;
   const blocks = qr.getModuleCount();
-  const size = 8;
+  const size = qrModulePixels;
   const margin = 4;
-  canvas.width = canvas.height = (blocks + 2 * margin) * size;
+  const modules = blocks + 2 * margin;
+  canvas.width = canvas.height = modules * size;
+  canvas.style.setProperty('--qr-width', Math.max(94, Math.min(150, modules * 2)) + 'px');
+  canvas.style.setProperty('--print-qr-width', Math.max(23, Math.min(36, modules * .36)) + 'mm');
   const context = canvas.getContext('2d');
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -280,7 +309,12 @@ function renderPreview(note, origin) {
   meta.hidden = !meta.textContent;
   get('print-items').replaceChildren(...note.rows.map((row) =>
     line(row.name, rowTotal(row), itemDetail(row), 'li')));
-  get('print-total').textContent = rupiah(noteTotal(note.rows));
+  const total = noteTotal(note.rows);
+  const payment = paymentFor(note, total);
+  get('print-total').textContent = rupiah(total);
+  get('print-payment').hidden = !payment;
+  get('print-cash').textContent = payment?.cash ?? '';
+  get('print-change').textContent = payment?.change ?? '';
   renderCode(qrPayload(note));
 
   get('save').hidden = origin === 'history' || origin === 'example';
@@ -299,15 +333,27 @@ function showHistory() {
     for (const note of notes) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'card history-entry';
+      button.className = 'history-entry';
       const detail = document.createElement('p');
       detail.className = 'history-summary';
       detail.textContent = noteMeta(note);
       detail.hidden = !detail.textContent;
       button.append(line(note.shop, noteTotal(note.rows)), detail);
       button.addEventListener('click', () => renderPreview(note, 'history'));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'history-delete';
+      remove.textContent = 'Hapus';
+      remove.setAttribute('aria-label', 'Hapus nota ' + note.shop);
+      remove.addEventListener('click', () => {
+        noteToDelete = note.id;
+        get('delete-note-description').textContent = [note.shop, noteMeta(note)].filter(Boolean).join(' · ');
+        deleteDialog.returnValue = '';
+        deleteDialog.showModal();
+      });
       const item = document.createElement('li');
-      item.append(button);
+      item.className = 'card history-record';
+      item.append(button, remove);
       list.append(item);
     }
   } catch {
@@ -316,6 +362,20 @@ function showHistory() {
   }
   get('history-heading').focus({ preventScroll: true });
 }
+
+deleteDialog.addEventListener('close', () => {
+  const id = noteToDelete;
+  noteToDelete = undefined;
+  if (!id || deleteDialog.returnValue !== 'delete') return;
+  try {
+    localStorage.removeItem(notePrefix + id);
+  } catch {
+    message('Nota belum bisa dihapus. Periksa penyimpanan perangkat, lalu coba lagi.');
+    return;
+  }
+  showHistory();
+  message('Nota dihapus dari riwayat.');
+});
 
 function saveCurrentNote() {
   if (previewOrigin === 'saved') {
@@ -351,8 +411,13 @@ function saveCurrentNote() {
 function previewDraft(event) {
   event.preventDefault();
   updateToday();
-  const form = readForm();
+  const { cash: cashText, ...form } = readForm();
   const rows = normalizeRows(form.rows);
+  const total = noteTotal(rows.filter((row) => row.count !== null && row.price !== null));
+  const cash = parseRupiah(cashText, 16);
+  cashInput.setCustomValidity('');
+  if (cashText.trim() && cash === null) cashInput.setCustomValidity('Isi uang awal dalam rupiah, misalnya 100000.');
+  if (cash !== null && cash < total) cashInput.setCustomValidity('Uang awal belanja kurang dari total nota.');
   get('shop').setCustomValidity(form.shop.trim() ? '' : 'Isi nama toko.');
   Array.from(items.children).forEach((card, index) => {
     const row = rows[index];
@@ -361,7 +426,7 @@ function previewDraft(event) {
     card.querySelector('.item-price').setCustomValidity(row.price === null ? 'Isi harga dalam rupiah, misalnya 75000.' : '');
   });
   if (!editor.reportValidity()) return;
-  if (!Number.isSafeInteger(noteTotal(rows))) {
+  if (!Number.isSafeInteger(total)) {
     get('editor-error').textContent = 'Total terlalu besar. Periksa jumlah dan harga barang.';
     get('editor-error').hidden = false;
     return;
@@ -371,6 +436,7 @@ function previewDraft(event) {
     shop: form.shop.trim(),
     address: form.address.trim(),
     reference: form.reference.trim(),
+    ...(cash === null ? {} : { cash }),
     rows
   }, 'draft');
 }
@@ -395,6 +461,10 @@ get('add').addEventListener('click', () => {
 get('new-tab').addEventListener('click', showEditor);
 get('history-tab').addEventListener('click', showHistory);
 function goBack() {
+  if (deleteDialog.open) {
+    deleteDialog.close();
+    return true;
+  }
   if (!get('editor').hidden) return false;
   if (!get('preview').hidden && previewOrigin === 'history') showHistory();
   else showEditor();
@@ -426,18 +496,21 @@ paperSize.addEventListener('change', () => {
   }
 });
 function documentData(note) {
+  const total = noteTotal(note.rows);
   return JSON.stringify({
     shop: note.shop,
     address: note.address,
     reference: noteReference(note),
     date: formatNoteDate(note),
-    total: rupiah(noteTotal(note.rows)),
+    total: rupiah(total),
+    payment: paymentFor(note, total),
     items: note.rows.map((row) => ({
       name: row.name,
       detail: itemDetail(row),
       amount: rupiah(rowTotal(row))
     })),
-    qr: get('receipt-code').hidden ? '' : get('qr').toDataURL('image/png')
+    qr: get('receipt-code').hidden ? '' : get('qr').toDataURL('image/png'),
+    qrModules: get('qr').width / qrModulePixels
   });
 }
 
@@ -465,6 +538,7 @@ if (new URLSearchParams(location.search).get('contoh') === '1') {
     address: 'Jl. Melati No. 12',
     reference: '018',
     date: localDate(),
+    cash: 100000,
     rows: [
       { name: 'Beras 5 kg', count: 1000, price: 75000 },
       { name: 'Gula pasir 1 kg', count: 1000, price: 18000 }

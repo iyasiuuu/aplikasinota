@@ -13,6 +13,7 @@ import android.print.PageRange;
 import android.print.PrintAttributes;
 import android.text.Layout;
 import android.text.StaticLayout;
+import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import android.util.Base64;
 
@@ -25,12 +26,15 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 final class ReceiptPdf {
     private static final String PNG = "data:image/png;base64,";
     private static final Layout.Alignment LEFT = Layout.Alignment.ALIGN_NORMAL;
     private static final Layout.Alignment CENTER = Layout.Alignment.ALIGN_CENTER;
     private static final Layout.Alignment RIGHT = Layout.Alignment.ALIGN_OPPOSITE;
+    private static final Typeface RECEIPT_FONT = Typeface.create("monospace", Typeface.NORMAL);
+    private static final Typeface RECEIPT_BOLD = Typeface.create(RECEIPT_FONT, Typeface.BOLD);
 
     static final class Receipt {
         final String shop;
@@ -38,8 +42,11 @@ final class ReceiptPdf {
         final String reference;
         final String date;
         final String total;
+        final String cash;
+        final String change;
         final JSONArray items;
         final Bitmap qr;
+        final int qrModules;
 
         Receipt(String json) throws JSONException {
             if (json == null || json.length() > 2_000_000) throw new JSONException("Invalid receipt size");
@@ -50,6 +57,10 @@ final class ReceiptPdf {
             date = data.optString("date");
             total = data.getString("total");
             items = data.getJSONArray("items");
+            JSONObject payment = data.optJSONObject("payment");
+            cash = payment == null ? "" : payment.optString("cash");
+            change = payment == null ? "" : payment.optString("change");
+            qrModules = data.optInt("qrModules");
 
             String image = data.optString("qr");
             if (image.isEmpty()) {
@@ -112,7 +123,7 @@ final class ReceiptPdf {
         }
         x = left + (room - width) / 2;
         this.compact = compact;
-        layout(receipt, "58".equals(paper) ? 36 : 40);
+        layout(receipt);
     }
 
     static PrintAttributes defaults(String paper) {
@@ -150,7 +161,7 @@ final class ReceiptPdf {
                 try {
                     Canvas canvas = pdfPage.getCanvas();
                     canvas.translate(x, top);
-                    drawPage(canvas, page);
+                    drawBlocks(canvas, page.blocks);
                 } finally {
                     document.finishPage(pdfPage);
                 }
@@ -177,7 +188,8 @@ final class ReceiptPdf {
         Bitmap bitmap = Bitmap.createBitmap(pixelWidth, stripeHeight, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         try {
-            output.write(new byte[]{0x1b, 0x40});
+            // Reset and use a fixed left origin for all full-width raster stripes.
+            output.write(new byte[]{0x1b, 0x40, 0x1b, 0x61, 0x00});
             for (Page page : pages) {
                 int pixelHeight = (int) Math.ceil((page.used + mm(2)) * scale);
                 for (int offset = 0; offset < pixelHeight; offset += stripeHeight) {
@@ -186,7 +198,7 @@ final class ReceiptPdf {
                     canvas.save();
                     canvas.translate(8, -offset);
                     canvas.scale(scale, scale);
-                    drawPage(canvas, page);
+                    drawBlocks(canvas, page.blocks);
                     canvas.restore();
                     bitmap.getPixels(pixels, 0, pixelWidth, 0, 0, pixelWidth, rows);
 
@@ -207,8 +219,8 @@ final class ReceiptPdf {
         }
     }
 
-    private static void drawPage(Canvas canvas, Page page) {
-        for (Block block : page.blocks) {
+    private static void drawBlocks(Canvas canvas, List<Block> blocks) {
+        for (Block block : blocks) {
             block.drawing.draw(canvas);
             canvas.translate(0, block.height);
         }
@@ -222,58 +234,81 @@ final class ReceiptPdf {
         return false;
     }
 
-    private void layout(Receipt receipt, int qrMm) throws JSONException {
+    private void layout(Receipt receipt) throws JSONException {
         pages.add(new Page());
         List<StaticLayout> header = new ArrayList<>();
-        header.add(text(receipt.shop, width, 14, true, CENTER));
+        header.add(text(receipt.shop.toUpperCase(Locale.ROOT), width, 13, true, CENTER));
         if (!receipt.address.isEmpty()) header.add(text(receipt.address, width, 9, false, CENTER));
         if (!receipt.reference.isEmpty()) header.add(text(receipt.reference, width, 9, false, CENTER));
         if (!receipt.date.isEmpty()) header.add(text(receipt.date, width, 9, false, CENTER));
-        header.add(text("Lunas", width, 9, true, CENTER));
-        add(new Block(height(header) + mm(3), canvas -> {
+        header.add(text("NOTA LUNAS", width, 9, true, CENTER));
+        Block titles = columns("BARANG", "", "SUBTOTAL", 8, true);
+        add(new Block(height(header) + mm(4) + titles.height, canvas -> {
             int y = 0;
             for (StaticLayout line : header) {
                 draw(canvas, line, 0, y);
                 y += line.getHeight();
             }
-            rule(canvas, y + mm(2));
+            y += mm(2);
+            rule(canvas, y);
+            canvas.save();
+            canvas.translate(0, y + mm(1));
+            titles.drawing.draw(canvas);
+            canvas.restore();
+            rule(canvas, y + titles.height + mm(1));
         }));
 
         for (int i = 0; i < receipt.items.length(); i++) {
             JSONObject item = receipt.items.getJSONObject(i);
-            add(columns(item.getString("name"), item.getString("detail"), item.getString("amount"), false));
+            add(columns(item.getString("name"), item.getString("detail"), item.getString("amount"), 9, false));
         }
 
-        Block total = columns("Total nota", "", receipt.total, true);
-        int remaining = pageHeight - top - bottom - total.height - mm(3);
-        int qrSize = receipt.qr == null ? 0 : Math.min(Math.min(width, mm(qrMm)), remaining);
-        add(new Block(mm(3) + total.height + qrSize, canvas -> {
+        List<Block> summary = new ArrayList<>();
+        summary.add(columns("TOTAL", "", receipt.total, 11, true));
+        if (!receipt.cash.isEmpty() && !receipt.change.isEmpty()) {
+            summary.add(columns("Tunai", "", receipt.cash, 9, false));
+            summary.add(columns("Kembalian", "", receipt.change, 9, true));
+        }
+        int summaryHeight = summary.stream().mapToInt(block -> block.height).sum();
+        int remaining = pageHeight - top - bottom - summaryHeight - mm(5);
+        int compactQr = Math.max(mm(23), Math.min(mm(36), Math.round(receipt.qrModules * .36f * 72 / 25.4f)));
+        int qrSize = receipt.qr == null ? 0 : Math.max(0, Math.min(Math.min(width, compactQr), remaining));
+        add(new Block(mm(3) + summaryHeight + (qrSize > 0 ? mm(2) + qrSize : 0), canvas -> {
             rule(canvas, 0);
             canvas.save();
-            canvas.translate(0, mm(2));
-            total.drawing.draw(canvas);
+            canvas.translate(0, mm(1));
+            drawBlocks(canvas, summary);
             if (qrSize > 0) {
+                rule(canvas, 0);
                 float left = (width - qrSize) / 2f;
+                int qrTop = mm(1);
+                Paint qrPaint = new Paint();
+                qrPaint.setFilterBitmap(false);
                 canvas.drawBitmap(receipt.qr, null,
-                        new RectF(left, total.height, left + qrSize, total.height + qrSize), new Paint());
+                        new RectF(left, qrTop, left + qrSize, qrTop + qrSize), qrPaint);
             }
             canvas.restore();
         }));
     }
 
-    private Block columns(String name, String detail, String amount, boolean total) {
-        int size = total ? 11 : 10;
+    private Block columns(String name, String detail, String amount, int size, boolean bold) {
         int gap = mm(2);
-        TextPaint amountPaint = paint(size, true);
-        int priceWidth = Math.max(1, Math.min((int) Math.ceil(amountPaint.measureText(amount)), width * 2 / 3));
+        TextPaint amountPaint = paint(size, bold);
+        int maxPriceWidth = width * 2 / 3;
+        float textWidth = amountPaint.measureText(amount);
+        if (textWidth > maxPriceWidth) {
+            amountPaint.setTextSize(size * (maxPriceWidth - 1) / textWidth);
+        }
+        int priceWidth = Math.max(1, (int) Math.ceil(amountPaint.measureText(amount)));
         int nameWidth = width - priceWidth - gap;
         StaticLayout price = text(amount, priceWidth, amountPaint, RIGHT);
-        StaticLayout label = text(name, nameWidth, size, total, LEFT);
-        StaticLayout description = detail.isEmpty() ? null : text(detail, nameWidth, 8, false, LEFT);
-        int labelHeight = label.getHeight() + (description == null ? 0 : description.getHeight());
-        return new Block(Math.max(price.getHeight(), labelHeight) + mm(2), canvas -> {
+        StaticLayout label = text(name, nameWidth, size, bold, LEFT);
+        StaticLayout description = detail.isEmpty() ? null : text(detail, width, 8, false, LEFT);
+        int firstLine = Math.max(price.getHeight(), label.getHeight());
+        int height = firstLine + (description == null ? 0 : description.getHeight());
+        return new Block(height + mm(1), canvas -> {
             draw(canvas, label, 0, 0);
-            if (description != null) draw(canvas, description, 0, label.getHeight());
+            if (description != null) draw(canvas, description, 0, firstLine);
             draw(canvas, price, width - priceWidth, 0);
         });
     }
@@ -306,7 +341,7 @@ final class ReceiptPdf {
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(Color.BLACK);
         paint.setTextSize(size);
-        paint.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        paint.setTypeface(bold ? RECEIPT_BOLD : RECEIPT_FONT);
         return paint;
     }
 
@@ -316,7 +351,7 @@ final class ReceiptPdf {
 
     private static StaticLayout text(String value, int width, TextPaint paint, Layout.Alignment alignment) {
         return StaticLayout.Builder.obtain(value, 0, value.length(), paint, width)
-                .setAlignment(alignment).setIncludePad(false).build();
+                .setAlignment(alignment).setTextDirection(TextDirectionHeuristics.LTR).setIncludePad(false).build();
     }
 
     private static void draw(Canvas canvas, StaticLayout layout, int x, int y) {

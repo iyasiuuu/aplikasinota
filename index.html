@@ -9,9 +9,9 @@
   <link rel="icon" href="./icon-192.png?v=3" type="image/png">
   <link rel="apple-touch-icon" href="./icon-192.png?v=3">
   <link rel="manifest" href="./app.webmanifest?v=3">
-  <link rel="stylesheet" href="./style.css?v=5">
+  <link rel="stylesheet" href="./style.css?v=6">
   <script defer src="./qr.js"></script>
-  <script defer src="./app.js?v=6"></script>
+  <script defer src="./app.js?v=7"></script>
 </head>
 <body>
   <div class="app">
@@ -59,6 +59,15 @@
           </div>
           <div id="items" class="stack"></div>
         </section>
+        <fieldset class="card payment">
+          <legend>Pembayaran</legend>
+          <label>Uang awal belanja <span class="optional">(opsional)</span>
+            <input id="cash" type="text" inputmode="numeric" maxlength="25" placeholder="Mis. 100.000">
+          </label>
+          <div id="editor-change" class="line change" role="status" hidden>
+            <span id="editor-change-label">Kembalian</span><strong id="editor-change-amount"></strong>
+          </div>
+        </fieldset>
         <div class="bottom">
           <div class="line total"><span>Total nota</span><strong id="editor-total">Rp0</strong></div>
           <p class="error" id="editor-error" role="alert" hidden></p>
@@ -83,10 +92,17 @@
             <h3 id="print-shop"></h3>
             <p id="print-address" class="receipt-address"></p>
             <p id="print-meta" class="receipt-meta"></p>
-            <span class="paid">Lunas</span>
+            <p class="receipt-status">Nota lunas</p>
           </div>
+          <div class="line receipt-columns" aria-hidden="true"><span>Barang</span><strong>Subtotal</strong></div>
           <ul id="print-items" class="receipt-list"></ul>
-          <div class="line total"><span>Total nota</span><strong id="print-total"></strong></div>
+          <div class="receipt-summary">
+            <div class="line total"><span>Total</span><strong id="print-total"></strong></div>
+            <div id="print-payment" hidden>
+              <div class="line"><span>Tunai</span><strong id="print-cash"></strong></div>
+              <div class="line"><span>Kembalian</span><strong id="print-change"></strong></div>
+            </div>
+          </div>
           <div class="receipt-code" id="receipt-code">
             <canvas id="qr" role="img" aria-label="QR isi nota"></canvas>
           </div>
@@ -110,6 +126,17 @@
       </section>
     </main>
   </div>
+
+  <dialog id="delete-note-dialog" aria-labelledby="delete-note-title" aria-describedby="delete-note-description">
+    <form method="dialog" class="stack">
+      <h2 id="delete-note-title">Hapus nota ini?</h2>
+      <p id="delete-note-description"></p>
+      <div class="action-buttons">
+        <button class="button" value="cancel" autofocus>Batal</button>
+        <button class="button danger" value="delete">Hapus Nota</button>
+      </div>
+    </form>
+  </dialog>
 
   <template id="item-template">
     <div class="card item stack">
