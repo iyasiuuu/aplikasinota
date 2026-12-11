@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.RandomAccessFile;
@@ -50,6 +51,7 @@ public final class ReceiptSmoke extends Instrumentation {
         String data = "{\"shop\":\"Toko Contoh\",\"address\":\"Jl. Melati\",\"reference\":\"Nota 018\","
                 + "\"total\":\"Rp75.000\",\"items\":[{\"name\":\"Beras\",\"detail\":\"1 × Rp75.000\",\"amount\":\"Rp75.000\"}],\"qr\":\"\"}";
         ReceiptPdf.Receipt receipt = new ReceiptPdf.Receipt(data);
+        verifyThermal(receipt);
         for (String size : new String[]{"a4", "58", "80"}) {
             File file = File.createTempFile("receipt-", ".pdf", getTargetContext().getCacheDir());
             try {
@@ -85,6 +87,30 @@ public final class ReceiptSmoke extends Instrumentation {
         }
     }
 
+    private void verifyThermal(ReceiptPdf.Receipt receipt) throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ReceiptPdf.forFile(receipt, "58").writeThermal(output);
+        byte[] bytes = output.toByteArray();
+        require(bytes.length > 13 && bytes[0] == 0x1b && bytes[1] == 0x40, "Missing ESC/POS reset");
+        int offset = 2;
+        int end = bytes.length - 3;
+        boolean hasInk = false;
+        while (offset < end) {
+            require(end - offset >= 8 && bytes[offset] == 0x1d && bytes[offset + 1] == 0x76
+                    && bytes[offset + 2] == 0x30 && bytes[offset + 3] == 0, "Invalid thermal raster header");
+            require(bytes[offset + 4] == 48 && bytes[offset + 5] == 0, "Wrong thermal raster width");
+            int rows = (bytes[offset + 6] & 0xff) + (bytes[offset + 7] & 0xff) * 256;
+            int next = offset + 8 + rows * 48;
+            require(rows > 0 && next <= end, "Truncated thermal raster");
+            for (int i = offset + 8; i < next; i++) {
+                if (bytes[i] != 0) hasInk = true;
+            }
+            offset = next;
+        }
+        require(hasInk && bytes[end] == 0x0a && bytes[end + 1] == 0x0a && bytes[end + 2] == 0x0a,
+                "Missing thermal ink or paper feed");
+    }
+
     private void verifyApp() throws Exception {
         Intent launch = new Intent(getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Activity screen = startActivitySync(launch);
@@ -101,7 +127,8 @@ public final class ReceiptSmoke extends Instrumentation {
                 + "document.querySelector('.item-name').value='Beras';document.querySelector('.item-price').value='75000';"
                 + "document.getElementById('editor').querySelector('button[type=submit]').click();"
                 + "!document.getElementById('preview').hidden && !document.getElementById('back').hidden"
-                + " && !document.getElementById('save-pdf').hidden")), "Preview or actions missing");
+                + " && !document.getElementById('save-pdf').hidden"
+                + " && !document.getElementById('print-bluetooth').hidden")), "Preview or actions missing");
 
         require("true".equals(eval(web, "typeof window.NotaAndroid.savePdf === 'function'")),
                 "Android save bridge is missing");

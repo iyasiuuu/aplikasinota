@@ -424,6 +424,13 @@ get('print').addEventListener('click', () => {
   if (window.NotaAndroid) window.NotaAndroid.printReceipt(documentData(currentNote), paperSize.value);
   else window.print();
 });
+const bluetoothPrint = get('print-bluetooth');
+bluetoothPrint.hidden = typeof window.NotaAndroid?.printBluetooth !== 'function';
+if (!bluetoothPrint.hidden) {
+  bluetoothPrint.addEventListener('click', () => {
+    window.NotaAndroid.printBluetooth(documentData(currentNote));
+  });
+}
 get('save-pdf').hidden = !window.NotaAndroid;
 get('save-pdf').addEventListener('click', () => {
   window.NotaAndroid.savePdf(documentData(currentNote), paperSize.value);

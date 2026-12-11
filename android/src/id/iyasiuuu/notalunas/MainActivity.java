@@ -64,6 +64,7 @@ public final class MainActivity extends Activity {
     private FrameLayout root;
     private View splash;
     private WebView appView;
+    private BluetoothReceiptPrinter bluetoothPrinter;
     private PrintJob printJob;
     private File pendingPdf;
     private boolean preparingPdf;
@@ -76,6 +77,7 @@ public final class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(GREEN);
         setContentView(root);
+        bluetoothPrinter = new BluetoothReceiptPrinter(this);
 
         if (state != null && state.getString("pendingPdf") != null) {
             pendingPdf = new File(getCacheDir(), state.getString("pendingPdf"));
@@ -263,6 +265,11 @@ public final class MainActivity extends Activity {
         public void savePdf(String json, String paper) {
             handleReceipt(json, paper, true);
         }
+
+        @JavascriptInterface
+        public void printBluetooth(String json) {
+            runOnUiThread(() -> bluetoothPrinter.open(json));
+        }
     }
 
     private void handleReceipt(String json, String paper, boolean save) {
@@ -386,6 +393,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        bluetoothPrinter.onActivityResult(request, result);
         if (request != CREATE_PDF || pendingPdf == null) return;
         File pdf = pendingPdf;
         pendingPdf = null;
@@ -410,6 +418,12 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        bluetoothPrinter.onPermissionsResult(request);
+    }
+
     private void showMessage(String message) {
         runOnUiThread(() -> {
             if (!isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
@@ -418,6 +432,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        bluetoothPrinter.close();
         if (appView != null) {
             appView.removeJavascriptInterface("NotaAndroid");
             root.removeView(appView);

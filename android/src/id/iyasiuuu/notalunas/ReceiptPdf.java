@@ -23,6 +23,7 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 final class ReceiptPdf {
@@ -147,10 +148,7 @@ final class ReceiptPdf {
                 try {
                     Canvas canvas = pdfPage.getCanvas();
                     canvas.translate(x, top);
-                    for (Block block : page.blocks) {
-                        block.drawing.draw(canvas);
-                        canvas.translate(0, block.height);
-                    }
+                    drawPage(canvas, page);
                 } finally {
                     document.finishPage(pdfPage);
                 }
@@ -159,6 +157,58 @@ final class ReceiptPdf {
             document.writeTo(output);
         } finally {
             document.close();
+        }
+    }
+
+    void writeThermal(OutputStream output) throws IOException {
+        // Render the 58 mm layout directly at print-head resolution, a stripe at a time.
+        int rowBytes = 48;
+        int pixelWidth = rowBytes * 8;
+        int stripeHeight = 48;
+        float scale = (pixelWidth - 16f) / width;
+        int[] pixels = new int[pixelWidth * stripeHeight];
+        byte[] stripe = new byte[8 + rowBytes * stripeHeight];
+        stripe[0] = 0x1d;
+        stripe[1] = 0x76;
+        stripe[2] = 0x30;
+        stripe[4] = (byte) rowBytes;
+        Bitmap bitmap = Bitmap.createBitmap(pixelWidth, stripeHeight, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        try {
+            output.write(new byte[]{0x1b, 0x40});
+            for (Page page : pages) {
+                int pixelHeight = (int) Math.ceil((page.used + mm(2)) * scale);
+                for (int offset = 0; offset < pixelHeight; offset += stripeHeight) {
+                    int rows = Math.min(stripeHeight, pixelHeight - offset);
+                    bitmap.eraseColor(Color.WHITE);
+                    canvas.save();
+                    canvas.translate(8, -offset);
+                    canvas.scale(scale, scale);
+                    drawPage(canvas, page);
+                    canvas.restore();
+                    bitmap.getPixels(pixels, 0, pixelWidth, 0, 0, pixelWidth, rows);
+
+                    // ESC/POS GS v 0 expects packed pixels, with the leftmost dot in the high bit.
+                    int length = 8 + rowBytes * rows;
+                    stripe[6] = (byte) rows;
+                    Arrays.fill(stripe, 8, length, (byte) 0);
+                    for (int i = 0; i < pixelWidth * rows; i++) {
+                        if (Color.red(pixels[i]) < 160) stripe[8 + i / 8] |= 0x80 >> (i % 8);
+                    }
+                    output.write(stripe, 0, length);
+                }
+            }
+            output.write(new byte[]{0x0a, 0x0a, 0x0a});
+            output.flush();
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void drawPage(Canvas canvas, Page page) {
+        for (Block block : page.blocks) {
+            block.drawing.draw(canvas);
+            canvas.translate(0, block.height);
         }
     }
 
